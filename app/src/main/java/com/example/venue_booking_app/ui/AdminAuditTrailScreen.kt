@@ -99,7 +99,7 @@ fun AdminAuditTrailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(AppColors.Background)
             .padding(16.dp)
     ) {
         ScreenHeader(
@@ -119,7 +119,7 @@ fun AdminAuditTrailScreen(
             placeholder = {
                 Text(
                     text = "Search actor, action, entity...",
-                    color = Color(0xFF7F8897)
+                    color = AppColors.Muted
                 )
             },
             colors = auditTextFieldColors()
@@ -152,9 +152,9 @@ fun AdminAuditTrailScreen(
                         Text(
                             text = errorMessage ?: "No audit entries found.",
                             color = if (errorMessage == null) {
-                                Color(0xFF9EABC1)
+                                AppColors.Muted
                             } else {
-                                Color(0xFFFF8A8A)
+                                AppColors.DangerText
                             },
                             fontSize = 14.sp
                         )
@@ -396,7 +396,7 @@ private fun AuditSectionCard(
             .fillMaxHeight(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1B2940)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -406,13 +406,13 @@ private fun AuditSectionCard(
         ) {
             Text(
                 text = title,
-                color = Color.White,
+                color = AppColors.Text,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = subtitle,
-                color = Color(0xFF9EABC1),
+                color = AppColors.Muted,
                 fontSize = 13.sp
             )
 
@@ -430,7 +430,7 @@ private fun AuditTrailRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF202D42)
+        color = AppColors.Surface
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -448,13 +448,13 @@ private fun AuditTrailRow(
                 ) {
                     Text(
                         text = entry.action,
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = entry.actor,
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 14.sp
                     )
                 }
@@ -470,7 +470,7 @@ private fun AuditTrailRow(
 
             Text(
                 text = entry.detail,
-                color = Color.White,
+                color = AppColors.Text,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -487,12 +487,12 @@ private fun AuditDetailBlock(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = Color(0xFF111A2B),
+                color = AppColors.Input,
                 shape = RoundedCornerShape(10.dp)
             )
             .border(
                 width = 1.dp,
-                color = Color(0xFF2C3A55),
+                color = AppColors.Outline,
                 shape = RoundedCornerShape(10.dp)
             )
             .padding(10.dp),
@@ -500,13 +500,13 @@ private fun AuditDetailBlock(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = AppColors.Text,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = value,
-            color = Color(0xFF9EABC1),
+            color = AppColors.Muted,
             fontSize = 13.sp
         )
     }
@@ -543,7 +543,7 @@ private fun AuditStatusBanner(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF111A2B)
+        color = AppColors.Input
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -554,7 +554,7 @@ private fun AuditStatusBanner(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFFAAA8FF)
+                    color = AppColors.PrimaryLight
                 )
             }
 
@@ -566,9 +566,9 @@ private fun AuditStatusBanner(
                 },
                 modifier = Modifier.weight(1f),
                 color = if (isLoading) {
-                    Color(0xFFADB9CD)
+                    AppColors.Muted
                 } else {
-                    Color(0xFFFFC66D)
+                    AppColors.WarningText
                 },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
@@ -587,20 +587,20 @@ private fun auditSeverityColor(
     severity: String
 ): Color =
     when (severity.lowercase()) {
-        "error", "failed", "failure", "critical" -> Color(0xFFFF8A8A)
-        "warning", "warn" -> Color(0xFFFFC66D)
-        "success", "completed" -> Color(0xFF2ED89B)
-        else -> Color(0xFFAAA8FF)
+        "error", "failed", "failure", "critical" -> AppColors.DangerText
+        "warning", "warn" -> AppColors.WarningText
+        "success", "completed" -> AppColors.SuccessText
+        else -> AppColors.PrimaryLight
     }
 
 @Composable
 private fun auditTextFieldColors() =
     OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = Color(0xFF111A2B),
-        unfocusedContainerColor = Color(0xFF111A2B),
-        focusedBorderColor = Color(0xFF6D6AF8),
-        unfocusedBorderColor = Color(0xFF2C3A55),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        cursorColor = Color.White
+        focusedContainerColor = AppColors.Input,
+        unfocusedContainerColor = AppColors.Input,
+        focusedBorderColor = AppColors.Primary,
+        unfocusedBorderColor = AppColors.Outline,
+        focusedTextColor = AppColors.Text,
+        unfocusedTextColor = AppColors.Text,
+        cursorColor = AppColors.Text
     )

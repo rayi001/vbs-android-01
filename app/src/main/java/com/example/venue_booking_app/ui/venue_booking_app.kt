@@ -1,5 +1,7 @@
 package com.example.venue_booking_app.ui
 
+import com.example.venue_booking_app.BuildConfig
+
 import androidx.compose.runtime.*
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -17,6 +19,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import retrofit2.Response
 
 object Routes {
@@ -29,6 +32,8 @@ object Routes {
     const val ROOMS = "rooms"
     const val BOOKINGS = "bookings"
     const val PROFILE = "profile"
+    const val TIMETABLE = "timetable"
+    const val AVAILABILITY = "availability"
 }
 
 @Composable
@@ -141,17 +146,15 @@ fun venue_booking_app() {
                         } else {
                             updateStatus(
                                 false,
-                                "Login failed: ${
-                                    response.code()
-                                }"
+                                    apiErrorMessage(response, "Login failed: HTTP ${response.code()}")
                             )
                         }
 
                     } catch (exception: Exception) {
+                        if (exception is CancellationException) throw exception
                         updateStatus(
                             false,
-                            exception.message
-                                ?: "Cannot connect to API."
+                            apiConnectionMessage(exception)
                         )
                     }
                 }
@@ -159,6 +162,7 @@ fun venue_booking_app() {
 
             LoginScreen(
                 onLogin = loginAction,
+                onCloseClick = { navController.navigate(Routes.HOME) },
 
                 onRegisterClick = {
                     navController.navigate(
@@ -178,78 +182,29 @@ fun venue_booking_app() {
                         updateStatus ->
 
                     coroutineScope.launch {
-                        updateStatus(
-                            true,
-                            "Creating account..."
-                        )
-
+                        updateStatus(RegistrationStatus(loading = true, message = "Creating account..."))
                         try {
-                            val response =
-                                RetrofitClient.api.register(
-                                    RegisterRequest(
-                                        firstName = firstName,
-                                        lastName = lastName,
-                                        email = email,
-                                        password = password
-                                    )
-                                )
-
-                            if (response.isSuccessful) {
-                                updateStatus(
-                                    false,
-                                    "Account created."
-                                )
-                                val result = response.body()
-                                val registerToken =
-                                    result?.accessToken
-                                        ?: result?.token
-                                        ?: ""
-
-                                if (registerToken.isNotBlank()) {
-                                    token = registerToken
-                                    currentUser = result?.user
-                                        ?: UserResponse(
-                                            userId = result?.userId,
-                                            id = result?.id,
-                                            firstName = result?.firstName
-                                                ?: firstName,
-                                            lastName = result?.lastName
-                                                ?: lastName,
-                                            fullName = null,
-                                            email = result?.email ?: email,
-                                            role = result?.role,
-                                            roleName = result?.roleName
-                                                ?: "Lecturer"
-                                        )
-
-                                    navController.navigate(
-                                        Routes.HOME
-                                    ) {
-                                        popUpTo(Routes.LOGIN) {
-                                            inclusive = true
-                                        }
-                                    }
-                                } else {
-                                    navController.popBackStack()
-                                }
-                            } else {
-                                updateStatus(
-                                    false,
-                                    "Registration failed: ${
-                                        response.code()
-                                    }"
-                                )
-                            }
+                            val response = RetrofitClient.api.register(RegisterRequest(
+                                firstName = firstName, lastName = lastName, email = email, password = password))
+                            updateStatus(registrationStatus(response))
                         } catch (exception: Exception) {
-                            updateStatus(
-                                false,
-                                exception.message
-                                    ?: "Cannot connect to API."
-                            )
+                            if (exception is CancellationException) throw exception
+                            updateStatus(RegistrationStatus(message = apiConnectionMessage(exception), isError = true))
                         }
                     }
                 },
-
+                onResendVerification = { email, updateStatus ->
+                    coroutineScope.launch {
+                        updateStatus(RegistrationStatus(loading = true, message = "Sending verification email..."))
+                        try {
+                            updateStatus(registrationStatus(
+                                RetrofitClient.api.resendVerification(ResendVerificationRequest(email)), resend = true))
+                        } catch (exception: Exception) {
+                            if (exception is CancellationException) throw exception
+                            updateStatus(RegistrationStatus(message = apiConnectionMessage(exception), isError = true))
+                        }
+                    }
+                },
                 onBackClick = {
                     navController.popBackStack()
                 }
@@ -258,6 +213,8 @@ fun venue_booking_app() {
 
         composable(Routes.HOME) {
             HomeScreen(
+                onAvailabilityClick = { navController.navigate(Routes.AVAILABILITY) },
+                onTimetableClick = { navController.navigate(Routes.TIMETABLE) },
                 user = currentUser,
 
                 onExploreRoomsClick = {
@@ -386,6 +343,12 @@ fun venue_booking_app() {
         }
 
         composable(Routes.ROOMS) {
+            var bookingRoom by remember { mutableStateOf<RoomResponse?>(null) }
+            bookingRoom?.let { room ->
+                BookingEditorDialog(token = token, room = room,
+                    onDismiss = { bookingRoom = null },
+                    onSaved = { bookingRoom = null; navController.navigate(Routes.BOOKINGS) })
+            }
             LaunchedEffect(Unit) {
                 roomsLoading = true
                 roomsError = null
@@ -404,6 +367,9 @@ fun venue_booking_app() {
             }
 
             RoomsScreen(
+                onOpenBooking = { room ->
+                    if (token.isBlank()) navigateToLogin(navController) else bookingRoom = room
+                },
                 rooms = rooms,
                 isLoading = roomsLoading,
                 errorMessage = roomsError,
@@ -440,7 +406,8 @@ fun venue_booking_app() {
         }
 
         composable(Routes.BOOKINGS) {
-            LaunchedEffect(token) {
+            var bookingRevision by remember { mutableStateOf(0) }
+            LaunchedEffect(token, bookingRevision) {
                 if (token.isBlank()) {
                     bookings = emptyList()
                     bookingsLoading = false
@@ -478,6 +445,8 @@ fun venue_booking_app() {
             }
 
             BookingsScreen(
+                token = token,
+                onRefresh = { bookingRevision++ },
                 bookings = bookings,
                 isLoading = bookingsLoading,
                 errorMessage = bookingsError,
@@ -487,8 +456,16 @@ fun venue_booking_app() {
             )
         }
 
+        composable(Routes.TIMETABLE) {
+            TimetableScreen(token, isAdminUser(currentUser), onBack = { navController.popBackStack() })
+        }
+        composable(Routes.AVAILABILITY) {
+            DailyAvailabilityScreen(onBack = { navController.popBackStack() })
+        }
         composable(Routes.PROFILE) {
             ProfileScreen(
+                onProfileSaved = { currentUser = it },
+                token = token,
                 user = currentUser,
                 onBackClick = {
                     navController.popBackStack()
@@ -675,7 +652,7 @@ private fun apiConnectionMessage(
         is ConnectException,
         is SocketTimeoutException,
         is UnknownHostException -> {
-            "Cannot reach the API. Use Android Emulator with 10.0.2.2, or start the backend on your PC network IP for a real phone."
+            "Cannot reach the API at ${BuildConfig.API_BASE_URL}. Start the backend and check the phone connection. For local development, run the Connect-Phone.ps1 script on your PC."
         }
 
         else -> exception.message ?: "Cannot connect to API."

@@ -12,9 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.venue_booking_app.RetrofitClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,8 +36,18 @@ fun BookingsScreen(
     bookings: List<BookingResponse>,
     isLoading: Boolean,
     errorMessage: String? = null,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    token: String = "",
+    onRefresh: () -> Unit = {}
 ) {
+    var selected by remember { mutableStateOf<BookingResponse?>(null) }
+    var editing by remember { mutableStateOf<BookingResponse?>(null) }
+    var reminder by remember { mutableStateOf<BookingResponse?>(null) }
+    var actionNotice by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All") }
+    var cancelling by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var errorDialogMessage by remember {
         mutableStateOf<String?>(null)
     }
@@ -44,7 +59,7 @@ fun BookingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(AppColors.Background)
             .padding(16.dp)
     ) {
         ScreenHeader(
@@ -56,13 +71,26 @@ fun BookingsScreen(
             modifier = Modifier.height(18.dp)
         )
 
+        TextButton(onClick = onRefresh, enabled = !isLoading && !cancelling) { Text("Refresh bookings") }
+        actionNotice?.let { Text(it, color = AppColors.Muted) }
+        OutlinedTextField(search, { search = it }, label = { Text("Search room or purpose") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        var filterMenu by remember { mutableStateOf(false) }
+        Box {
+            TextButton(onClick = { filterMenu = true }) { Text("Status: $filter") }
+            DropdownMenu(filterMenu, { filterMenu = false }) {
+                (listOf("All") + bookings.map { it.displayStatus }.distinct()).forEach { status ->
+                    DropdownMenuItem(text = { Text(status) }, onClick = { filter = status; filterMenu = false })
+                }
+            }
+        }
+
         if (isLoading) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
-                    color = Color(0xFFAAA8FF)
+                    color = AppColors.PrimaryLight
                 )
             }
             return@Column
@@ -72,9 +100,9 @@ fun BookingsScreen(
             Text(
                 text = errorMessage ?: "You have no bookings.",
                 color = if (errorMessage == null) {
-                    Color(0xFFADB9CD)
+                    AppColors.Muted
                 } else {
-                    Color(0xFFFF8A8A)
+                    AppColors.DangerText
                 }
             )
         }
@@ -83,10 +111,70 @@ fun BookingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(bottom = 16.dp)
         ) {
-            items(bookings) { booking ->
-                BookingCard(booking = booking)
+            items(bookings.filter { (filter == "All" || it.displayStatus == filter) &&
+                listOf(it.roomName, it.purpose.orEmpty()).any { text -> text.contains(search.trim(), true) } }) { booking ->
+                BookingCard(booking = booking, onCancel = if (token.isNotBlank() &&
+                    !booking.id.orEmpty().ifBlank { booking.bookingId.orEmpty() }.isBlank() &&
+                    booking.displayStatus.lowercase() in listOf("pending", "confirmed", "approved")) {
+                    { selected = booking }
+                } else null, onEdit = if (token.isNotBlank() &&
+                    !(booking.id ?: booking.bookingId).isNullOrBlank() &&
+                    booking.displayStatus.lowercase() in listOf("pending", "confirmed", "approved")) {
+                    { editing = booking }
+                } else null, onReminder = if (token.isNotBlank() &&
+                    !(booking.id ?: booking.bookingId).isNullOrBlank() && booking.displayStatus.equals("Confirmed", true)) {
+                    { reminder = booking }
+                } else null)
             }
         }
+    }
+
+    editing?.let { booking ->
+        BookingEditorDialog(token = token, booking = booking, onDismiss = { editing = null },
+            onSaved = { editing = null; onRefresh() })
+    }
+    reminder?.let { booking ->
+        AlertDialog(onDismissRequest = { if (!cancelling) reminder = null }, title = { Text("Send booking reminder?") },
+            text = { Text("Send an email reminder for ${booking.roomName}?") }, confirmButton = {
+                TextButton(enabled = !cancelling, onClick = {
+                    cancelling = true
+                    scope.launch {
+                        try {
+                            val response = RetrofitClient.api.sendBookingReminder(booking.id ?: booking.bookingId!!, "Bearer $token")
+                            response.requireSuccess(); actionNotice = response.body().actionMessage("Reminder sent.")
+                            reminder = null
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            reminder = null; errorDialogMessage = e.message
+                        } finally { cancelling = false }
+                    }
+                }) { Text(if (cancelling) "Sending..." else "Send") }
+            }, dismissButton = { TextButton(enabled = !cancelling, onClick = { reminder = null }) { Text("Cancel") } })
+    }
+    selected?.let { booking ->
+        AlertDialog(onDismissRequest = { if (!cancelling) selected = null },
+            title = { Text("Cancel booking?") },
+            text = { Text("Cancel your reservation for ${booking.roomName} on ${formatBookingDate(booking.startTime)}?") },
+            confirmButton = {
+                TextButton(enabled = !cancelling, onClick = {
+                    cancelling = true
+                    scope.launch {
+                        try {
+                            val response = RetrofitClient.api.cancelMyBooking(
+                                booking.id.orEmpty().ifBlank { booking.bookingId.orEmpty() }, "Bearer $token")
+                            response.requireSuccess()
+                            selected = null
+                            onRefresh()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            selected = null
+                            errorDialogMessage = e.message ?: "Unable to cancel booking."
+                        } finally { cancelling = false }
+                    }
+                }) { Text(if (cancelling) "Cancelling..." else "Cancel booking") }
+            }, dismissButton = {
+                TextButton(enabled = !cancelling, onClick = { selected = null }) { Text("Keep booking") }
+            })
     }
 
     AppErrorDialog(
@@ -110,7 +198,7 @@ fun ScreenHeader(
     ) {
         Text(
             text = title,
-            color = Color.White,
+            color = AppColors.Text,
             fontSize = 25.sp
         )
 
@@ -124,13 +212,18 @@ fun ScreenHeader(
 
 @Composable
 private fun BookingCard(
-    booking: BookingResponse
+    booking: BookingResponse,
+    onCancel: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
+    onReminder: (() -> Unit)? = null
 ) {
+    val uriHandler = LocalUriHandler.current
+    var mediaError by remember { mutableStateOf<String?>(null) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1B2940)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -147,7 +240,7 @@ private fun BookingCard(
                 ) {
                     Text(
                         text = booking.roomName,
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -155,7 +248,7 @@ private fun BookingCard(
                     booking.location?.takeIf { it.isNotBlank() }?.let {
                         Text(
                             text = it,
-                            color = Color(0xFFADB9CD),
+                            color = AppColors.Muted,
                             fontSize = 14.sp
                         )
                     }
@@ -203,6 +296,20 @@ private fun BookingCard(
                     value = booking.purpose
                 )
             }
+            booking.documentUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                TextButton(onClick = {
+                    try { uriHandler.openUri(apiMediaUrl(url)) }
+                    catch (e: Exception) { mediaError = "Unable to open the attached document." }
+                }) { Text("Open attached document") }
+            }
+            mediaError?.let { Text(it, color = AppColors.DangerText) }
+            onCancel?.let { action ->
+                OutlinedButton(onClick = action) { Text("Cancel booking") }
+            }
+            onEdit?.let { action ->
+                OutlinedButton(onClick = action) { Text("Edit booking") }
+            }
+            onReminder?.let { action -> OutlinedButton(onClick = action) { Text("Send reminder") } }
         }
     }
 }
@@ -216,7 +323,7 @@ private fun BookingInfoBlock(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF111A2B)
+        color = AppColors.Input
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -224,13 +331,13 @@ private fun BookingInfoBlock(
         ) {
             Text(
                 text = label,
-                color = Color(0xFF8F9CB1),
+                color = AppColors.Muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = value,
-                color = Color.White,
+                color = AppColors.Text,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -248,13 +355,13 @@ private fun BookingDetailRow(
     ) {
         Text(
             text = label,
-            color = Color(0xFF8F9CB1),
+            color = AppColors.Muted,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
             text = value,
-            color = Color(0xFFADB9CD),
+            color = AppColors.Muted,
             fontSize = 14.sp
         )
     }
@@ -262,10 +369,10 @@ private fun BookingDetailRow(
 
 private fun statusColor(status: String): Color {
     return when (status.lowercase()) {
-        "approved", "confirmed", "accepted" -> Color(0xFF63D9A1)
-        "pending" -> Color(0xFFFFC66D)
-        "cancelled", "canceled", "rejected" -> Color(0xFFFF8A8A)
-        else -> Color(0xFFAAA8FF)
+        "approved", "confirmed", "accepted" -> AppColors.SuccessText
+        "pending" -> AppColors.WarningText
+        "cancelled", "canceled", "rejected" -> AppColors.DangerText
+        else -> AppColors.PrimaryLight
     }
 }
 

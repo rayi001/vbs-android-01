@@ -2,6 +2,23 @@ package com.example.venue_booking_app
 
 import com.google.gson.annotations.SerializedName
 
+data class ResendVerificationRequest(val email: String)
+data class UserRoleRequest(val roleId: Int)
+data class UserStatusRequest(val isActive: Boolean)
+
+data class PasswordResetRequest(val email: String)
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+data class AvailabilityRequest(val venueId: String, val startTime: String, val endTime: String,
+    val requiredFeatureIds: List<String> = emptyList())
+data class AvailabilityResponse(val isAvailable: Boolean, val reason: String?, val conflictType: String?)
+data class UpdateBookingRequest(val startTime: String, val endTime: String, val purpose: String,
+    val documentType: String, val requiredFeatureIds: List<String>? = null)
+data class RecurringBookingRequest(val venueId: String, val startDate: String, val endDate: String,
+    val startTime: String, val endTime: String, val dayOfWeek: Int, val purpose: String,
+    val documentType: String, val requiredFeatureIds: List<String> = emptyList())
+data class UpdateProfileRequest(val firstName: String, val lastName: String, val email: String, val profileImageUrl: String?)
+data class DocumentTypeRequest(val name: String, val description: String, val isActive: Boolean)
+
 data class LoginRequest(
     val email: String,
     val password: String
@@ -59,7 +76,8 @@ data class UserResponse(
     val fullName: String?,
     val email: String?,
     val role: String?,
-    val roleName: String?
+    val roleName: String?,
+    val profileImageUrl: String? = null
 ) {
     val displayName: String
         get() = fullName
@@ -136,7 +154,11 @@ data class BookingResponse(
     val startTime: String?,
     val endTime: String?,
     val status: String?,
-    val purpose: String?
+    val purpose: String?,
+    val venueId: String? = null,
+    val documentType: String? = null,
+    val documentUrl: String? = null,
+    val requiredFeatures: String? = null
 ) {
     val roomName: String
         get() = venueName ?: "Unknown venue"

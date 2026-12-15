@@ -1,8 +1,11 @@
 package com.example.venue_booking_app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,9 +14,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
@@ -29,6 +44,10 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -37,6 +56,7 @@ fun RoomsScreen(
     isLoading: Boolean,
     errorMessage: String? = null,
     onBackClick: () -> Unit,
+    onOpenBooking: ((RoomResponse) -> Unit)? = null,
     onBookRoomClick: (
         room: RoomResponse,
         date: String,
@@ -48,11 +68,11 @@ fun RoomsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0E1729)),
+                .background(AppColors.Background),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(
-                color = Color(0xFFAAA8FF)
+                color = AppColors.PrimaryLight
             )
         }
     }
@@ -113,7 +133,7 @@ fun RoomsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0E1729))
+                .background(AppColors.Background)
                 .padding(16.dp)
         ) {
             ScreenHeader(
@@ -147,7 +167,7 @@ fun RoomsScreen(
                     modifier = Modifier.height(56.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF5C57F5)
+                        containerColor = AppColors.Primary
                     )
                 ) {
                     Text("Filter")
@@ -166,7 +186,7 @@ fun RoomsScreen(
                 Text(
                     text =
                         "${filteredRooms.size} of ${rooms.size} rooms",
-                    color = Color(0xFFADB9CD),
+                    color = AppColors.Muted,
                     fontWeight = FontWeight.SemiBold
                 )
 
@@ -197,9 +217,9 @@ fun RoomsScreen(
                 Text(
                     text = errorMessage ?: "No rooms were returned.",
                     color = if (errorMessage == null) {
-                        Color(0xFFADB9CD)
+                        AppColors.Muted
                     } else {
-                        Color(0xFFFF8A8A)
+                        AppColors.DangerText
                     }
                 )
             }
@@ -213,7 +233,7 @@ fun RoomsScreen(
                     RoomCard(
                         room = room,
                         onBookRoomClick = {
-                            selectedRoom = it
+                            if (onOpenBooking != null) onOpenBooking(it) else selectedRoom = it
                             formError = null
                         }
                     )
@@ -227,9 +247,9 @@ fun RoomsScreen(
                     filterDialogVisible = false
                     roomTypeExpanded = false
                 },
-                containerColor = Color(0xFF1B2940),
-                titleContentColor = Color.White,
-                textContentColor = Color.White,
+                containerColor = AppColors.Surface,
+                titleContentColor = AppColors.Text,
+                textContentColor = AppColors.Text,
                 title = {
                     Text("Filter Rooms")
                 },
@@ -354,7 +374,7 @@ fun RoomsScreen(
                     ) {
                         Text(
                             text = "Apply",
-                            color = Color(0xFFAAA8FF)
+                            color = AppColors.PrimaryLight
                         )
                     }
                 },
@@ -368,7 +388,7 @@ fun RoomsScreen(
                     ) {
                         Text(
                             text = "Clear",
-                            color = Color(0xFFADB9CD)
+                            color = AppColors.Muted
                         )
                     }
                 }
@@ -381,9 +401,9 @@ fun RoomsScreen(
                     selectedRoom = null
                     formError = null
                 },
-                containerColor = Color(0xFF1B2940),
-                titleContentColor = Color.White,
-                textContentColor = Color.White,
+                containerColor = AppColors.Surface,
+                titleContentColor = AppColors.Text,
+                textContentColor = AppColors.Text,
                 title = {
                     Text("Book ${room.roomName}")
                 },
@@ -404,9 +424,7 @@ fun RoomsScreen(
                                 parseBookingSlot(startTime)
                                     ?: LocalTime.of(9, 0)
                             ),
-                            label = {
-                                Text("Start time")
-                            },
+                            label = "Start time",
                             onClick = {
                                 activeTimeField = BookingTimeField.Start
                             }
@@ -417,9 +435,7 @@ fun RoomsScreen(
                                 parseBookingSlot(endTime)
                                     ?: LocalTime.of(10, 0)
                             ),
-                            label = {
-                                Text("End time")
-                            },
+                            label = "End time",
                             onClick = {
                                 activeTimeField = BookingTimeField.End
                             }
@@ -428,7 +444,7 @@ fun RoomsScreen(
                         formError?.let {
                             Text(
                                 text = it,
-                                color = Color(0xFFFF8A8A)
+                                color = AppColors.DangerText
                             )
                         }
                     }
@@ -465,7 +481,7 @@ fun RoomsScreen(
                     ) {
                         Text(
                             text = "Book",
-                            color = Color(0xFFAAA8FF)
+                            color = AppColors.PrimaryLight
                         )
                     }
                 },
@@ -478,7 +494,7 @@ fun RoomsScreen(
                     ) {
                         Text(
                             text = "Cancel",
-                            color = Color(0xFFADB9CD)
+                            color = AppColors.Muted
                         )
                     }
                 }
@@ -508,9 +524,6 @@ fun RoomsScreen(
                         endTime = formatted
                     }
                     activeTimeField = null
-                },
-                onInvalidTime = {
-                    errorDialogMessage = it
                 },
                 onDismiss = {
                     activeTimeField = null
@@ -657,8 +670,8 @@ fun parseBookingSlot(
         )
     }.getOrNull() ?: return null
 
-    val opensAt = LocalTime.of(8, 0)
-    val closesAt = LocalTime.of(18, 0)
+    val opensAt = LocalTime.of(BookingOpeningHour, 0)
+    val closesAt = LocalTime.of(BookingClosingHour, 0)
     val isHalfHourSlot = time.minute == 0 || time.minute == 30
     val isInBookingHours =
         !time.isBefore(opensAt) && !time.isAfter(closesAt)
@@ -728,9 +741,10 @@ fun validateBookingSelection(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun PickerValueField(
+internal fun PickerValueField(
     value: String,
-    label: @Composable (() -> Unit),
+    label: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Box(
@@ -739,8 +753,9 @@ private fun PickerValueField(
         OutlinedTextField(
             value = value,
             onValueChange = {},
+            enabled = enabled,
             readOnly = true,
-            label = label,
+            label = { Text(label) },
             trailingIcon = {
                 ExposedDropdownMenuDefaults.TrailingIcon(
                     expanded = false
@@ -754,15 +769,18 @@ private fun PickerValueField(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable(onClick = onClick)
+                .semantics { contentDescription = "$label, $value" }
+                .clickable(enabled = enabled, onClick = onClick)
         )
     }
 }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun BookingDateDropdownField(
+internal fun BookingDateDropdownField(
     selectedDate: LocalDate,
+    label: String = "Date",
+    enabled: Boolean = true,
     onDateSelected: (LocalDate) -> Unit,
 ) {
     var expanded by remember {
@@ -791,10 +809,11 @@ private fun BookingDateDropdownField(
     ) {
         PickerValueField(
             value = formatBookingDateForDisplay(selectedDate),
-            label = {
-                Text("Date")
-            },
+            label = label,
+            enabled = enabled,
             onClick = {
+                datePickerState.selectedDateMillis = selectedDate.toStartOfDayMillis()
+                datePickerState.displayedMonthMillis = selectedDate.withDayOfMonth(1).toStartOfDayMillis()
                 expanded = true
             }
         )
@@ -815,7 +834,7 @@ private fun BookingDateDropdownField(
                         .width(360.dp)
                         .heightIn(max = 560.dp),
                     shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF1B2940),
+                    color = AppColors.Surface,
                     tonalElevation = 8.dp,
                     shadowElevation = 8.dp
                 ) {
@@ -842,7 +861,7 @@ private fun BookingDateDropdownField(
                             ) {
                                 Text(
                                     text = "Cancel",
-                                    color = Color(0xFFADB9CD)
+                                    color = AppColors.Muted
                                 )
                             }
 
@@ -859,7 +878,7 @@ private fun BookingDateDropdownField(
                             ) {
                                 Text(
                                     text = "Select",
-                                    color = Color(0xFFAAA8FF),
+                                    color = AppColors.PrimaryLight,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -875,175 +894,162 @@ private fun BookingDateDropdownField(
 @OptIn(ExperimentalMaterial3Api::class)
 private fun bookingDatePickerColors(): DatePickerColors =
     DatePickerDefaults.colors(
-        containerColor = Color(0xFF1B2940),
-        titleContentColor = Color.White,
-        headlineContentColor = Color.White,
-        weekdayContentColor = Color(0xFFADB9CD),
-        subheadContentColor = Color(0xFFADB9CD),
-        yearContentColor = Color.White,
-        currentYearContentColor = Color(0xFFAAA8FF),
-        selectedYearContainerColor = Color(0xFF5C57F5),
-        selectedDayContainerColor = Color(0xFF5C57F5),
-        selectedDayContentColor = Color.White,
-        todayContentColor = Color(0xFFAAA8FF),
-        todayDateBorderColor = Color(0xFFAAA8FF),
-        dayContentColor = Color.White,
-        disabledDayContentColor = Color(0xFF586276),
-        navigationContentColor = Color.White
+        containerColor = AppColors.Surface,
+        titleContentColor = AppColors.Text,
+        headlineContentColor = AppColors.Text,
+        weekdayContentColor = AppColors.Muted,
+        subheadContentColor = AppColors.Muted,
+        yearContentColor = AppColors.Text,
+        currentYearContentColor = AppColors.PrimaryLight,
+        selectedYearContainerColor = AppColors.Primary,
+        selectedDayContainerColor = AppColors.Primary,
+        selectedDayContentColor = AppColors.Text,
+        todayContentColor = AppColors.PrimaryLight,
+        todayDateBorderColor = AppColors.PrimaryLight,
+        dayContentColor = AppColors.Text,
+        disabledDayContentColor = AppColors.Disabled,
+        navigationContentColor = AppColors.Text
     )
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun BookingTimePickerDialog(
+internal fun BookingTimePickerDialog(
     title: String,
     selectedTime: LocalTime,
     onTimeSelected: (LocalTime) -> Unit,
-    onInvalidTime: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val timePickerState =
-        rememberTimePickerState(
-            initialHour = selectedTime.hour,
-            initialMinute = selectedTime.minute,
-            is24Hour = false
-        )
+    var slot by remember(selectedTime) {
+        mutableIntStateOf((selectedTime.hour - BookingOpeningHour) * 2 + selectedTime.minute / 30)
+    }
+    val time = LocalTime.of(BookingOpeningHour, 0).plusMinutes(slot * 30L)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B2940),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Text(title)
-        },
+        containerColor = AppColors.Surface,
+        titleContentColor = AppColors.Text,
+        title = { Text(title) },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TimePicker(
-                    state = timePickerState,
-                    colors = TimePickerDefaults.colors(
-                        clockDialColor = Color(0xFF111A2B),
-                        selectorColor = Color(0xFF5C57F5),
-                        containerColor = Color(0xFF1B2940),
-                        periodSelectorBorderColor = Color(0xFF2C3A55),
-                        periodSelectorSelectedContainerColor =
-                            Color(0xFF5C57F5),
-                        periodSelectorUnselectedContainerColor =
-                            Color(0xFF111A2B),
-                        periodSelectorSelectedContentColor = Color.White,
-                        periodSelectorUnselectedContentColor =
-                            Color(0xFFADB9CD),
-                        timeSelectorSelectedContainerColor =
-                            Color(0xFF5C57F5),
-                        timeSelectorUnselectedContainerColor =
-                            Color(0xFF111A2B),
-                        timeSelectorSelectedContentColor = Color.White,
-                        timeSelectorUnselectedContentColor =
-                            Color(0xFFADB9CD),
-                        clockDialSelectedContentColor = Color.White,
-                        clockDialUnselectedContentColor = Color(0xFFADB9CD)
-                    )
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MinuteChip(
-                        text = "00",
-                        selected = timePickerState.minute == 0,
-                        onClick = {
-                            timePickerState.minute = 0
-                        }
-                    )
-                    MinuteChip(
-                        text = "30",
-                        selected = timePickerState.minute == 30,
-                        onClick = {
-                            timePickerState.minute = 30
-                        }
-                    )
-                }
-
                 Text(
-                    text = "Bookings are available from 08:00 AM to 06:00 PM.",
-                    color = Color(0xFFADB9CD),
+                    text = formatBookingSlotForDisplay(time),
+                    color = AppColors.Text,
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                BookingTimeDial(slot = slot, onSlotChange = { slot = it })
+                Text(
+                    text = "Drag the hand or tap to choose a 30-minute slot.",
+                    color = AppColors.Muted,
                     fontSize = 13.sp
                 )
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    val time =
-                        LocalTime.of(
-                            timePickerState.hour,
-                            if (timePickerState.minute == 30) 30 else 0
-                    )
-                    if (parseBookingSlot(formatBookingSlot(time)) != null) {
-                        onTimeSelected(time)
-                    } else {
-                        onInvalidTime(
-                            "Choose a time using 30-minute slots from 08:00 AM to 06:00 PM."
-                        )
-                    }
-                }
-            ) {
-                Text(
-                    text = "Select",
-                    color = Color(0xFFAAA8FF)
-                )
+            TextButton(onClick = { onTimeSelected(time) }) {
+                Text("Select", color = AppColors.PrimaryLight)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(
-                    text = "Cancel",
-                    color = Color(0xFFADB9CD)
-                )
+                Text("Cancel", color = AppColors.Muted)
             }
         }
     )
 }
 
+private const val BookingOpeningHour = 8
+private const val BookingClosingHour = 18
+private const val LastBookingSlot = (BookingClosingHour - BookingOpeningHour) * 2
+private const val DialStartAngle = -225f
+private const val DialSweep = 270f
+
 @Composable
-private fun MinuteChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        color = if (selected) {
-            Color(0xFF5C57F5)
-        } else {
-            Color(0xFF111A2B)
-        },
-        modifier = Modifier.border(
-            width = 1.dp,
-            color = if (selected) {
-                Color(0xFFAAA8FF)
-            } else {
-                Color(0xFF2C3A55)
-            },
-            shape = RoundedCornerShape(24.dp)
-        )
+private fun BookingTimeDial(slot: Int, onSlotChange: (Int) -> Unit) {
+    val labelMeasurer = rememberTextMeasurer()
+    val updateSlot by rememberUpdatedState(onSlotChange)
+
+    Canvas(
+        Modifier
+            .widthIn(max = 280.dp)
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .semantics {
+                contentDescription = "Booking time dial"
+                stateDescription = formatBookingSlotForDisplay(
+                    LocalTime.of(BookingOpeningHour, 0).plusMinutes(slot * 30L)
+                )
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = slot.toFloat(),
+                    range = 0f..LastBookingSlot.toFloat(),
+                    steps = LastBookingSlot - 1
+                )
+                setProgress {
+                    updateSlot(it.roundToInt().coerceIn(0, LastBookingSlot))
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val midpoint = Offset(size.width / 2f, size.height / 2f)
+                    fun selectAt(position: Offset) {
+                        val offset = position - midpoint
+                        if (offset.getDistance() < 16.dp.toPx()) return
+                        val angle = Math.toDegrees(atan2(offset.y, offset.x).toDouble()).toFloat()
+                        val fromStart = (angle - DialStartAngle + 360f) % 360f
+                        val onArc = if (fromStart > (360f + DialSweep) / 2f) 0f else fromStart
+                        updateSlot((onArc / DialSweep * LastBookingSlot).roundToInt().coerceIn(0, LastBookingSlot))
+                    }
+
+                    selectAt(down.position)
+                    down.consume()
+                    do {
+                        val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                            ?: break
+                        if (pointer.pressed) selectAt(pointer.position)
+                        pointer.consume()
+                    } while (pointer.pressed)
+                }
+            }
     ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(
-                horizontal = 22.dp,
-                vertical = 10.dp
+        val radius = size.minDimension / 2f
+
+        fun pointAt(index: Int, distance: Float): Offset {
+            val angle = Math.toRadians((DialStartAngle + DialSweep * index / LastBookingSlot).toDouble())
+            return center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * distance
+        }
+
+        drawCircle(AppColors.Input, radius)
+        val handTip = pointAt(slot, radius * 0.64f)
+        drawLine(AppColors.PrimaryLight, center, handTip, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(AppColors.PrimaryLight, radius = 4.dp.toPx(), center = center)
+        drawCircle(AppColors.PrimaryLight, radius = 6.dp.toPx(), center = handTip)
+
+        for (index in 0..LastBookingSlot) {
+            val isHour = index % 2 == 0
+            val color = if (index == slot) AppColors.PrimaryLight else AppColors.Muted
+            drawLine(
+                color = color,
+                start = pointAt(index, radius * if (isHour) 0.70f else 0.73f),
+                end = pointAt(index, radius * 0.77f),
+                strokeWidth = if (isHour) 2.dp.toPx() else 1.dp.toPx()
             )
-        )
+            if (isHour) {
+                val hour = BookingOpeningHour + index / 2
+                val label = labelMeasurer.measure(
+                    text = (if (hour > 12) hour - 12 else hour).toString(),
+                    style = TextStyle(color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                )
+                val position = pointAt(index, radius * 0.87f)
+                drawText(label, topLeft = position - Offset(label.size.width / 2f, label.size.height / 2f))
+            }
+        }
     }
 }
 
-private enum class BookingTimeField {
+internal enum class BookingTimeField {
     Start,
     End
 }
@@ -1066,7 +1072,7 @@ private fun FilterLabel(
 ) {
     Text(
         text = text,
-        color = Color(0xFFAAB7CC),
+        color = AppColors.Muted,
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold
     )
@@ -1087,7 +1093,7 @@ private fun FilterTextField(
         placeholder = {
             Text(
                 text = placeholder,
-                color = Color(0xFF7F8897)
+                color = AppColors.Muted
             )
         },
         singleLine = true,
@@ -1100,13 +1106,13 @@ private fun FilterTextField(
 @Composable
 private fun filterTextFieldColors() =
     OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = Color(0xFF111A2B),
-        unfocusedContainerColor = Color(0xFF111A2B),
-        focusedBorderColor = Color(0xFF6D6AF8),
-        unfocusedBorderColor = Color(0xFF2C3A55),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        cursorColor = Color.White
+        focusedContainerColor = AppColors.Input,
+        unfocusedContainerColor = AppColors.Input,
+        focusedBorderColor = AppColors.Primary,
+        unfocusedBorderColor = AppColors.Outline,
+        focusedTextColor = AppColors.Text,
+        unfocusedTextColor = AppColors.Text,
+        cursorColor = AppColors.Text
     )
 
 @Composable
@@ -1119,23 +1125,23 @@ private fun FeatureChip(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = if (selected) {
-            Color(0xFF5C57F5)
+            AppColors.Primary
         } else {
-            Color(0xFF111A2B)
+            AppColors.Input
         },
         modifier = Modifier.border(
             width = 1.dp,
             color = if (selected) {
-                Color(0xFF8E8BFF)
+                AppColors.PrimaryLight
             } else {
-                Color(0xFF2C3A55)
+                AppColors.Outline
             },
             shape = RoundedCornerShape(24.dp)
         )
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = AppColors.Text,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(
                 horizontal = 16.dp,
@@ -1154,7 +1160,7 @@ private fun RoomCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1B2940)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -1167,7 +1173,7 @@ private fun RoomCard(
             ) {
                 Text(
                     text = room.roomName,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 20.sp
                 )
 
@@ -1178,9 +1184,9 @@ private fun RoomCard(
                         "Unavailable"
                     },
                     color = if (room.isAvailable) {
-                        Color(0xFF63D9A1)
+                        AppColors.SuccessText
                     } else {
-                        Color(0xFFFF8A8A)
+                        AppColors.DangerText
                     }
                 )
             }
@@ -1191,19 +1197,19 @@ private fun RoomCard(
 
             Text(
                 text = "Location: ${room.location ?: "Location unavailable"}",
-                color = Color(0xFFADB9CD)
+                color = AppColors.Muted
             )
 
             Text(
                 text = "Capacity: ${room.capacity}",
-                color = Color(0xFFADB9CD)
+                color = AppColors.Muted
             )
 
             Text(
                 text = "Type: ${
                     room.roomType ?: "Room"
                 }",
-                color = Color(0xFFADB9CD)
+                color = AppColors.Muted
             )
 
             room.features
@@ -1219,7 +1225,7 @@ private fun RoomCard(
 
                     Text(
                         text = featureNames.joinToString(", "),
-                        color = Color(0xFF9FA9FF)
+                        color = AppColors.PrimaryLight
                     )
                 }
 
@@ -1234,7 +1240,7 @@ private fun RoomCard(
                 enabled = room.isAvailable,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF5C57F5)
+                    containerColor = AppColors.Primary
                 )
             ) {
                 Text("Book Room")

@@ -1,6 +1,26 @@
+import java.net.URI
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+val localApiProperties = Properties().apply {
+    val propertiesFile = rootProject.file("local.properties")
+    if (propertiesFile.exists()) propertiesFile.inputStream().use { load(it) }
+}
+val apiBaseUrl = providers.gradleProperty("API_BASE_URL")
+    .orElse(providers.environmentVariable("API_BASE_URL"))
+    .orElse(provider { localApiProperties.getProperty("API_BASE_URL") })
+    .getOrElse("http://10.0.2.2:5298/").trim().trimEnd('/') + "/"
+val apiUri = URI(apiBaseUrl)
+require(apiUri.scheme in listOf("http", "https") && !apiUri.host.isNullOrBlank() &&
+    apiUri.rawQuery == null && apiUri.rawFragment == null && apiUri.userInfo == null) {
+    "API_BASE_URL must be an absolute HTTP(S) URL without credentials, query, or fragment."
+}
+require(!apiUri.path.trimEnd('/').endsWith("/api")) {
+    "API_BASE_URL must not end with /api; Retrofit endpoints already include api/."
 }
 
 android {
@@ -22,7 +42,7 @@ android {
         buildConfigField(
             "String",
             "API_BASE_URL",
-            "\"http://10.0.2.2:5298/\""
+            "\"$apiBaseUrl\""
         )
     }
 

@@ -1,5 +1,12 @@
 package com.example.venue_booking_app.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,22 +48,20 @@ fun RegisterScreen(
         lastName: String,
         email: String,
         password: String,
-        updateStatus: (
-            loading: Boolean,
-            message: String
-        ) -> Unit
+        updateStatus: (RegistrationStatus) -> Unit
     ) -> Unit,
+    onResendVerification: (String, (RegistrationStatus) -> Unit) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var firstName by remember {
+    var firstName by rememberSaveable {
         mutableStateOf("")
     }
 
-    var lastName by remember {
+    var lastName by rememberSaveable {
         mutableStateOf("")
     }
 
-    var email by remember {
+    var email by rememberSaveable {
         mutableStateOf("")
     }
 
@@ -68,7 +73,7 @@ fun RegisterScreen(
         mutableStateOf("")
     }
 
-    var message by remember {
+    var message by rememberSaveable {
         mutableStateOf("")
     }
 
@@ -76,20 +81,25 @@ fun RegisterScreen(
         mutableStateOf(false)
     }
 
-    var errorDialogMessage by remember {
-        mutableStateOf<String?>(null)
-    }
 
-    val backgroundColour = Color(0xFF080D18)
-    val cardColour = Color(0xFF202C40)
-    val fieldColour = Color(0xFF121D31)
-    val labelColour = Color(0xFFA7B3C8)
-    val purpleColour = Color(0xFF5C57F5)
+    var statusIsError by rememberSaveable { mutableStateOf(false) }
+    var emailSent by rememberSaveable { mutableStateOf(false) }
+    var registeredEmail by rememberSaveable { mutableStateOf("") }
+    var resendCooldown by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val backgroundColour = AppColors.Background
+    val cardColour = AppColors.Surface
+    val fieldColour = AppColors.Surface
+    val labelColour = AppColors.Muted
+    val purpleColour = AppColors.Primary
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(backgroundColour)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -112,7 +122,7 @@ fun RegisterScreen(
                 ) {
                     Text(
                         text = "Register Account",
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -156,6 +166,7 @@ fun RegisterScreen(
                                 firstName = it
                             },
                             placeholder = "John",
+                            enabled = !loading && registeredEmail.isBlank(),
                             fieldColour = fieldColour
                         )
                     }
@@ -175,6 +186,7 @@ fun RegisterScreen(
                                 lastName = it
                             },
                             placeholder = "Doe",
+                            enabled = !loading && registeredEmail.isBlank(),
                             fieldColour = fieldColour
                         )
                     }
@@ -196,6 +208,7 @@ fun RegisterScreen(
                         email = it
                     },
                     placeholder = "john.doe@university.edu",
+                    enabled = !loading && registeredEmail.isBlank(),
                     fieldColour = fieldColour
                 )
 
@@ -215,6 +228,7 @@ fun RegisterScreen(
                         password = it
                     },
                     placeholder = "Enter password",
+                    enabled = !loading && registeredEmail.isBlank(),
                     fieldColour = fieldColour,
                     isPassword = true
                 )
@@ -235,6 +249,7 @@ fun RegisterScreen(
                         confirmPassword = it
                     },
                     placeholder = "Re-enter password",
+                    enabled = !loading && registeredEmail.isBlank(),
                     fieldColour = fieldColour,
                     isPassword = true
                 )
@@ -246,14 +261,7 @@ fun RegisterScreen(
 
                     Text(
                         text = message,
-                        color = when {
-                            message.contains(
-                                "created",
-                                ignoreCase = true
-                            ) -> Color(0xFF69D9A5)
-
-                            else -> Color(0xFFFF8A8A)
-                        },
+                        color = if (statusIsError) AppColors.DangerText else AppColors.SuccessText,
                         fontSize = 14.sp
                     )
                 }
@@ -274,40 +282,43 @@ fun RegisterScreen(
                             )
 
                         if (validationError != null) {
+                            statusIsError = true
                             message = validationError
-                            errorDialogMessage = validationError
                         } else {
-                                onRegister(
-                                    firstName.trim(),
-                                    lastName.trim(),
-                                    email.trim(),
-                                    password
-                                ) { isLoading, statusMessage ->
-                                    loading = isLoading
-                                    message = statusMessage
-                                    if (
-                                        !isLoading &&
-                                        statusMessage.isNotBlank() &&
-                                        isFailureStatus(statusMessage)
-                                    ) {
-                                        errorDialogMessage = statusMessage
-                                    }
+                            loading = true
+                            onRegister(
+                                firstName.trim(),
+                                lastName.trim(),
+                                email.trim(),
+                                password
+                            ) { status ->
+                                loading = status.loading
+                                message = status.message
+                                statusIsError = status.isError
+                                if (status.accountCreated) {
+                                    registeredEmail = email.trim()
+                                    emailSent = !status.isError
+                                    password = ""
+                                    confirmPassword = ""
                                 }
+                            }
                         }
                     },
-                    enabled = !loading,
+                    enabled = !loading && registeredEmail.isBlank(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = purpleColour,
-                        contentColor = Color.White
+                        contentColor = AppColors.Text
                     )
                 ) {
                     Text(
                         text = if (loading) {
-                            "Creating Account..."
+                            "Please wait..."
+                        } else if (registeredEmail.isNotBlank()) {
+                            if (emailSent) "Check your email" else "Account created"
                         } else {
                             "Create Account"
                         },
@@ -320,26 +331,44 @@ fun RegisterScreen(
                     modifier = Modifier.height(10.dp)
                 )
 
+                if (registeredEmail.isNotBlank() || message.contains("already exists", ignoreCase = true)) {
+                    Text(
+                        text = if (emailSent) "Open the verification link in your email before signing in. Check your spam folder too." else "Your account needs email verification. Use Resend verification email to request a new link.",
+                        color = labelColour,
+                        fontSize = 14.sp
+                    )
+                    TextButton(
+                        enabled = !loading && !resendCooldown && isRegistrationEmailValid(registeredEmail.ifBlank { email }),
+                        onClick = {
+                            loading = true
+                            onResendVerification(registeredEmail.ifBlank { email.trim() }) { status ->
+                                loading = status.loading
+                                message = status.message
+                                statusIsError = status.isError
+                                if (!status.loading && !status.isError) {
+                                    emailSent = true
+                                    resendCooldown = true
+                                    scope.launch { delay(60_000); resendCooldown = false }
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (resendCooldown) "Wait before resending" else "Resend verification email")
+                    }
+                }
                 OutlinedButton(
                     onClick = onBackClick,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Back to Login",
-                        color = Color(0xFFB5B3FF)
+                        color = AppColors.PrimaryLight
                     )
                 }
             }
         }
     }
 
-    AppErrorDialog(
-        title = "Registration error",
-        message = errorDialogMessage,
-        onDismiss = {
-            errorDialogMessage = null
-        }
-    )
 }
 
 fun validateRegistrationInput(
@@ -353,7 +382,7 @@ fun validateRegistrationInput(
         firstName.isBlank() -> "Please enter your first name."
         lastName.isBlank() -> "Please enter your last name."
         email.isBlank() -> "Please enter your email address."
-        !email.contains("@") -> "Please enter a valid email address."
+        !isRegistrationEmailValid(email) -> "Please enter a valid email address."
         password.length < 8 -> "Password must contain at least 8 characters."
         password != confirmPassword -> "Passwords do not match."
         else -> null
@@ -365,7 +394,7 @@ private fun RegisterLabel(
 ) {
     Text(
         text = text,
-        color = Color(0xFFA7B3C8),
+        color = AppColors.Muted,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold
     )
@@ -377,16 +406,18 @@ private fun RegisterInput(
     onValueChange: (String) -> Unit,
     placeholder: String,
     fieldColour: Color,
-    isPassword: Boolean = false
+    isPassword: Boolean = false,
+    enabled: Boolean = true
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         placeholder = {
             Text(
                 text = placeholder,
-                color = Color(0xFF69758A)
+                color = AppColors.Muted
             )
         },
         singleLine = true,
@@ -400,11 +431,14 @@ private fun RegisterInput(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = fieldColour,
             unfocusedContainerColor = fieldColour,
-            focusedBorderColor = Color(0xFF625DF5),
-            unfocusedBorderColor = Color(0xFF344058),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            cursorColor = Color.White
+            focusedBorderColor = AppColors.Primary,
+            unfocusedBorderColor = AppColors.Outline,
+            focusedTextColor = AppColors.Text,
+            unfocusedTextColor = AppColors.Text,
+            cursorColor = AppColors.Text
         )
     )
 }
+
+internal fun isRegistrationEmailValid(email: String): Boolean =
+    email.trim().matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))

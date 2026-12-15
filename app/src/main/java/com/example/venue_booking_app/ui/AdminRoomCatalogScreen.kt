@@ -31,6 +31,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import com.example.venue_booking_app.RetrofitClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +56,12 @@ fun AdminRoomCatalogScreen(
     token: String = ""
 ) {
     var showAddRoom by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<RoomResponse?>(null) }
+    var actionRoom by remember { mutableStateOf<RoomResponse?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var search by remember {
         mutableStateOf("")
     }
@@ -66,7 +78,7 @@ fun AdminRoomCatalogScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(AppColors.Background)
             .padding(16.dp)
     ) {
         ScreenHeader(
@@ -80,7 +92,7 @@ fun AdminRoomCatalogScreen(
             onClick = { showAddRoom = true },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF625DF5))
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AppColors.Primary)
         ) { Text("+ Add Rooms", fontWeight = FontWeight.Bold) }
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -94,7 +106,7 @@ fun AdminRoomCatalogScreen(
             placeholder = {
                 Text(
                     text = "Search room name, code, location...",
-                    color = Color(0xFF7F8897)
+                    color = AppColors.Muted
                 )
             },
             colors = adminCatalogTextFieldColors()
@@ -142,9 +154,9 @@ fun AdminRoomCatalogScreen(
                         Text(
                             text = errorMessage ?: "No rooms found.",
                             color = if (errorMessage == null) {
-                                Color(0xFFADB9CD)
+                                AppColors.Muted
                             } else {
-                                Color(0xFFFF8A8A)
+                                AppColors.DangerText
                             },
                             fontSize = 14.sp
                         )
@@ -152,7 +164,16 @@ fun AdminRoomCatalogScreen(
                 }
 
                 items(filteredRooms, key = { it.id ?: it.roomName }) { room ->
-                    AdminRoomCatalogRow(room = room)
+                    Column {
+                        AdminRoomCatalogRow(room = room)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = !saving && !isLoading, onClick = { editing = room }) { Text("Edit") }
+                            OutlinedButton(enabled = !saving && !isLoading, onClick = { actionRoom = room; deleting = false; actionError = null }) {
+                                Text(if (room.isUnderMaintenance) "Restore availability" else "Set maintenance")
+                            }
+                            OutlinedButton(enabled = !saving && !isLoading, onClick = { actionRoom = room; deleting = true; actionError = null }) { Text("Delete") }
+                        }
+                    }
                 }
             }
         }
@@ -160,6 +181,32 @@ fun AdminRoomCatalogScreen(
     if (showAddRoom) {
         AddRoomDialog(token = token, onDismiss = { showAddRoom = false },
             onCreated = { showAddRoom = false; onRefreshClick() })
+    }
+    editing?.let { room ->
+        AddRoomDialog(token, onDismiss = { editing = null }, onCreated = { editing = null; onRefreshClick() }, existingRoom = room)
+    }
+    actionRoom?.let { room ->
+        AlertDialog(onDismissRequest = { if (!saving) actionRoom = null }, title = { Text(if (deleting) "Delete room?" else "Change room availability?") },
+            text = { Column {
+                Text(if (deleting) "Delete ${room.roomName}? This cannot be undone." else "${room.roomName} will be marked ${if (room.isUnderMaintenance) "available" else "under maintenance"}.")
+                actionError?.let { Text(it) }
+            } }, confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        try {
+                            val id = requireNotNull(room.id) { "Room ID is missing." }
+                            val response = if (deleting) RetrofitClient.api.deleteRoom(id, "Bearer $token")
+                                else RetrofitClient.api.toggleRoomMaintenance(id, "Bearer $token")
+                            response.requireSuccess()
+                            actionRoom = null; onRefreshClick()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            actionError = e.message ?: "Unable to update room."
+                        } finally { saving = false }
+                    }
+                }) { Text(if (saving) "Saving..." else "Confirm") }
+            }, dismissButton = { TextButton(enabled = !saving, onClick = { actionRoom = null }) { Text("Cancel") } })
     }
 }
 
@@ -205,7 +252,7 @@ private fun AdminCatalogSectionCard(
             .fillMaxHeight(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1B2940)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -219,14 +266,14 @@ private fun AdminCatalogSectionCard(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     text = subtitle,
-                    color = Color(0xFF9EABC1),
+                    color = AppColors.Muted,
                     fontSize = 13.sp
                 )
             }
@@ -245,7 +292,7 @@ private fun AdminRoomCatalogRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF202D42)
+        color = AppColors.Surface
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -261,13 +308,13 @@ private fun AdminRoomCatalogRow(
                 ) {
                     Text(
                         text = room.roomName,
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = room.roomCode ?: "No room code",
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 13.sp
                     )
                 }
@@ -275,9 +322,9 @@ private fun AdminRoomCatalogRow(
                 CatalogStatusPill(
                     text = if (room.isAvailable) "Available" else "Maintenance",
                     color = if (room.isAvailable) {
-                        Color(0xFF2ED89B)
+                        AppColors.SuccessText
                     } else {
-                        Color(0xFFFF8A8A)
+                        AppColors.DangerText
                     }
                 )
             }
@@ -294,7 +341,7 @@ private fun AdminRoomCatalogRow(
             if (features.isNotEmpty()) {
                 Text(
                     text = features.joinToString(", "),
-                    color = Color(0xFFAAA8FF),
+                    color = AppColors.PrimaryLight,
                     fontSize = 14.sp
                 )
             }
@@ -338,7 +385,7 @@ private fun AdminCatalogStatusBanner(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF111A2B)
+        color = AppColors.Input
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -349,7 +396,7 @@ private fun AdminCatalogStatusBanner(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFFAAA8FF)
+                    color = AppColors.PrimaryLight
                 )
             }
 
@@ -361,9 +408,9 @@ private fun AdminCatalogStatusBanner(
                 },
                 modifier = Modifier.weight(1f),
                 color = if (isLoading) {
-                    Color(0xFFADB9CD)
+                    AppColors.Muted
                 } else {
-                    Color(0xFFFF8A8A)
+                    AppColors.DangerText
                 },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
@@ -388,23 +435,23 @@ private fun FilterChipButton(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = if (selected) {
-            Color(0xFF5C57F5)
+            AppColors.Primary
         } else {
-            Color(0xFF111A2B)
+            AppColors.Input
         },
         modifier = Modifier.border(
             width = 1.dp,
             color = if (selected) {
-                Color(0xFF8E8BFF)
+                AppColors.PrimaryLight
             } else {
-                Color(0xFF2C3A55)
+                AppColors.Outline
             },
             shape = RoundedCornerShape(24.dp)
         )
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = AppColors.Text,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(
                 horizontal = 16.dp,
@@ -421,7 +468,7 @@ private fun CatalogDetailText(
 ) {
     Text(
         text = "$label: $value",
-        color = Color(0xFFADB9CD),
+        color = AppColors.Muted,
         fontSize = 14.sp
     )
 }
@@ -429,11 +476,11 @@ private fun CatalogDetailText(
 @Composable
 private fun adminCatalogTextFieldColors() =
     OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = Color(0xFF111A2B),
-        unfocusedContainerColor = Color(0xFF111A2B),
-        focusedBorderColor = Color(0xFF6D6AF8),
-        unfocusedBorderColor = Color(0xFF2C3A55),
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        cursorColor = Color.White
+        focusedContainerColor = AppColors.Input,
+        unfocusedContainerColor = AppColors.Input,
+        focusedBorderColor = AppColors.Primary,
+        unfocusedBorderColor = AppColors.Outline,
+        focusedTextColor = AppColors.Text,
+        unfocusedTextColor = AppColors.Text,
+        cursorColor = AppColors.Text
     )

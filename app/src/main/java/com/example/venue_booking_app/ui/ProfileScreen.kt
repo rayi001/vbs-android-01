@@ -7,6 +7,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.example.venue_booking_app.RetrofitClient
+import com.example.venue_booking_app.ChangePasswordRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,12 +27,16 @@ import com.example.venue_booking_app.UserResponse
 fun ProfileScreen(
     user: UserResponse?,
     onBackClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onLogoutClick: () -> Unit,
+    token: String = "",
+    onProfileSaved: (UserResponse) -> Unit = {}
 ) {
+    var showPassword by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(AppColors.Background)
             .padding(16.dp)
     ) {
         ScreenHeader(
@@ -40,7 +52,7 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF1B2940)
+                containerColor = AppColors.Surface
             )
         ) {
             Column(
@@ -54,9 +66,7 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ProfileAvatar(
-                        name = user?.displayName
-                    )
+                    RemoteProfilePhoto(user?.profileImageUrl) { ProfileAvatar(name = user?.displayName) }
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -64,14 +74,14 @@ fun ProfileScreen(
                     ) {
                         Text(
                             text = user?.displayName ?: "AIS User",
-                            color = Color.White,
+                            color = AppColors.Text,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.SemiBold
                         )
 
                         Text(
                             text = user?.displayRole ?: "User",
-                            color = Color(0xFFAAA8FF),
+                            color = AppColors.PrimaryLight,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -79,7 +89,7 @@ fun ProfileScreen(
                 }
 
                 HorizontalDivider(
-                    color = Color(0xFF2C3A55)
+                    color = AppColors.Outline
                 )
 
                 Column(
@@ -114,6 +124,13 @@ fun ProfileScreen(
             modifier = Modifier.weight(1f)
         )
 
+        if (token.isNotBlank()) {
+            Button(onClick = { showEdit = true }, modifier = Modifier.fillMaxWidth()) { Text("Edit profile") }
+            Button(onClick = { showPassword = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Change password")
+            }
+        }
+
         OutlinedButton(
             onClick = onLogoutClick,
             modifier = Modifier
@@ -121,12 +138,63 @@ fun ProfileScreen(
                 .height(50.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = Color(0xFFFF8A8A)
+                contentColor = AppColors.DangerText
             )
         ) {
             Text("Logout")
         }
     }
+    if (showPassword) ChangePasswordDialog(token, onDismiss = { showPassword = false })
+    if (showEdit) EditProfileDialog(token, user, onDismiss = { showEdit = false },
+        onSaved = { onProfileSaved(it); showEdit = false })
+}
+
+@Composable
+private fun ChangePasswordDialog(token: String, onDismiss: () -> Unit) {
+    var current by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var success by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Change password") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!success) {
+                    OutlinedTextField(current, { current = it }, label = { Text("Current password") },
+                        enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(password, { password = it }, label = { Text("New password") },
+                        enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Confirm new password") },
+                        enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+                message?.let { Text(it) }
+            }
+        }, confirmButton = {
+            if (success) TextButton(onClick = onDismiss) { Text("Done") }
+            else TextButton(enabled = !busy && current.isNotBlank() && password.isNotBlank() && confirmation.isNotBlank(),
+                onClick = {
+                    if (password != confirmation) message = "New passwords do not match."
+                    else if (password == current) message = "Choose a different new password."
+                    else {
+                        busy = true
+                        message = null
+                        scope.launch {
+                            try {
+                                val response = RetrofitClient.api.changePassword("Bearer $token", ChangePasswordRequest(current, password))
+                                response.requireSuccess()
+                                current = ""; password = ""; confirmation = ""
+                                success = true
+                                message = response.body().actionMessage("Password changed successfully.")
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                message = e.message ?: "Unable to change password."
+                            } finally { busy = false }
+                        }
+                    }
+                }) { Text(if (busy) "Saving..." else "Save") }
+        }, dismissButton = { if (!success) TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable
@@ -137,19 +205,19 @@ private fun ProfileAvatar(
         modifier = Modifier
             .size(70.dp)
             .background(
-                Color(0xFF625DF5),
+                AppColors.Primary,
                 CircleShape
             )
             .border(
                 width = 1.dp,
-                color = Color(0xFF8E8BFF),
+                color = AppColors.PrimaryLight,
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = profileInitials(name),
-            color = Color.White,
+            color = AppColors.Text,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
@@ -165,7 +233,7 @@ private fun ProfileRow(
         modifier = Modifier
             .fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF111A2B)
+        color = AppColors.Input
     ) {
         Column(
             modifier = Modifier.padding(
@@ -176,14 +244,14 @@ private fun ProfileRow(
         ) {
             Text(
                 text = label,
-                color = Color(0xFF8F9DB4),
+                color = AppColors.Muted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
             Text(
                 text = value,
-                color = Color.White,
+                color = AppColors.Text,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             )

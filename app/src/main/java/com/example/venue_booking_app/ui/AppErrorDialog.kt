@@ -22,9 +22,9 @@ fun AppErrorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(18.dp),
-        containerColor = Color(0xFF1B2940),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFADB9CD),
+        containerColor = AppColors.Surface,
+        titleContentColor = AppColors.Text,
+        textContentColor = AppColors.Muted,
         title = {
             Text(
                 text = title,
@@ -38,7 +38,7 @@ fun AppErrorDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     text = "OK",
-                    color = Color(0xFFAAA8FF),
+                    color = AppColors.PrimaryLight,
                     fontWeight = FontWeight.Bold
                 )
             }

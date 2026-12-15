@@ -36,10 +36,11 @@ fun HomeScreen(
     onAdminPortalClick: () -> Unit,
     onAdminRoomCatalogClick: () -> Unit,
     onSystemAuditTrailClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onLogoutClick: () -> Unit,
+    onTimetableClick: () -> Unit = {},
+    onAvailabilityClick: () -> Unit = {}
 ) {
     val name = user?.displayName ?: "AIS User"
-    val role = user?.displayRole ?: "User"
     val isAdmin = isAdminUser(user)
 
     val initials = name
@@ -53,7 +54,7 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(AppColors.Background)
     ) {
         Column(
             modifier = Modifier
@@ -72,48 +73,42 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = "AIS Venue Booking",
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 25.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Campus room dashboard",
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                Surface(
-                    onClick = if (isAdmin) {
-                        onSystemAuditTrailClick
-                    } else {
-                        {}
-                    },
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF1B2940)
-                ) {
-                    Text(
-                        text = if (isAdmin) {
-                            "Audit"
-                        } else {
-                            role
-                        },
-                        color = Color(0xFFC1BFFF),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(
-                            horizontal = 14.dp,
-                            vertical = 8.dp
+                if (isAdmin) {
+                    Surface(
+                        onClick = onSystemAuditTrailClick,
+                        shape = RoundedCornerShape(24.dp),
+                        color = AppColors.Surface
+                    ) {
+                        Text(
+                            text = "Audit",
+                            color = AppColors.PrimaryLight,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(
+                                horizontal = 14.dp,
+                                vertical = 8.dp
+                            )
                         )
-                    )
+                    }
                 }
             }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                color = Color(0xFF1B2940)
+                color = AppColors.Surface
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -129,8 +124,8 @@ fun HomeScreen(
                                 .background(
                                     brush = Brush.linearGradient(
                                         listOf(
-                                            Color(0xFF625DF5),
-                                            Color(0xFF9B5DE5)
+                                            AppColors.Primary,
+                                            AppColors.PrimaryLight
                                         )
                                     ),
                                     shape = CircleShape
@@ -139,7 +134,7 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = initials.ifBlank { "AU" },
-                                color = Color.White,
+                                color = AppColors.Text,
                                 fontSize = 23.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -151,38 +146,19 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = "Welcome back,",
-                                color = Color(0xFF9EABC1),
+                                color = AppColors.Muted,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = name,
-                                color = Color.White,
+                                color = AppColors.Text,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
-                            )
-                            StatusPill(
-                                text = role,
-                                color = Color(0xFFC1BFFF)
                             )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HomeMetric(
-                            label = "Role",
-                            value = if (isAdmin) "Admin" else "User",
-                            modifier = Modifier.weight(1f)
-                        )
-                        HomeMetric(
-                            label = "Access",
-                            value = if (isAdmin) "Full" else "Standard",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
             }
 
@@ -190,6 +166,18 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SectionLabel("Quick actions")
+                HomeWideAction(title = "Daily availability", subtitle = "See hourly room availability for a date",
+                    icon = Icons.Default.MeetingRoom, onClick = onAvailabilityClick)
+                HomeWideAction(
+                    title = "Timetables",
+                    subtitle = if (isAdmin) {
+                        "View schedules, export files, and review import requests"
+                    } else {
+                        "View schedules and export files"
+                    },
+                    icon = Icons.Default.CalendarMonth,
+                    onClick = onTimetableClick
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -199,7 +187,7 @@ fun HomeScreen(
                         title = "Explore Rooms",
                         subtitle = "Find available campus spaces",
                         icon = Icons.Default.MeetingRoom,
-                        accentColor = Color(0xFF66A5FF),
+                        accentColor = AppColors.PrimaryLight,
                         modifier = Modifier.weight(1f),
                         onClick = onExploreRoomsClick
                     )
@@ -208,7 +196,7 @@ fun HomeScreen(
                         title = "My Bookings",
                         subtitle = "Check current reservations",
                         icon = Icons.Default.CalendarMonth,
-                        accentColor = Color(0xFFAAA8FF),
+                        accentColor = AppColors.PrimaryLight,
                         modifier = Modifier.weight(1f),
                         onClick = onBookingsClick
                     )
@@ -232,7 +220,7 @@ fun HomeScreen(
                         title = "Admin Portal",
                         subtitle = "Manage users, roles, reservations, timetable import, and room allocation",
                         icon = Icons.Default.AdminPanelSettings,
-                        accentColor = Color(0xFFAAA8FF),
+                        accentColor = AppColors.PrimaryLight,
                         onClick = onAdminPortalClick
                     )
 
@@ -244,7 +232,7 @@ fun HomeScreen(
                             title = "Room Catalog",
                             subtitle = "Maintain venue details",
                             icon = Icons.Default.Inventory2,
-                            accentColor = Color(0xFF2ED89B),
+                            accentColor = AppColors.SuccessText,
                             modifier = Modifier.weight(1f),
                             onClick = onAdminRoomCatalogClick
                         )
@@ -253,7 +241,7 @@ fun HomeScreen(
                             title = "Audit Trail",
                             subtitle = "Review system activity",
                             icon = Icons.Default.History,
-                            accentColor = Color(0xFFFFC66D),
+                            accentColor = AppColors.WarningText,
                             modifier = Modifier.weight(1f),
                             onClick = onSystemAuditTrailClick
                         )
@@ -268,7 +256,7 @@ fun HomeScreen(
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = Color(0xFFFF9A9A)
+                    contentColor = AppColors.DangerText
                 )
             ) {
                 Icon(
@@ -308,7 +296,7 @@ private fun HomeActionCard(
         modifier = modifier.height(156.dp),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A263B)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -327,14 +315,14 @@ private fun HomeActionCard(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     text = subtitle,
-                    color = Color(0xFF9EABC1),
+                    color = AppColors.Muted,
                     fontSize = 13.sp,
                     lineHeight = 17.sp
                 )
@@ -348,7 +336,7 @@ private fun HomeWideAction(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    accentColor: Color = Color(0xFF66A5FF),
+    accentColor: Color = AppColors.PrimaryLight,
     onClick: () -> Unit
 ) {
     Card(
@@ -356,7 +344,7 @@ private fun HomeWideAction(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A263B)
+            containerColor = AppColors.Surface
         )
     ) {
         Row(
@@ -375,14 +363,14 @@ private fun HomeWideAction(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     text = subtitle,
-                    color = Color(0xFF9EABC1),
+                    color = AppColors.Muted,
                     fontSize = 13.sp,
                     lineHeight = 17.sp
                 )
@@ -420,65 +408,12 @@ private fun IconBadge(
 }
 
 @Composable
-private fun HomeMetric(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF111A2B)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = label,
-                color = Color(0xFF9EABC1),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = value,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(
-    text: String,
-    color: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = color.copy(alpha = 0.16f)
-    ) {
-        Text(
-            text = text,
-            color = color,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(
-                horizontal = 10.dp,
-                vertical = 5.dp
-            )
-        )
-    }
-}
-
-@Composable
 private fun SectionLabel(
     text: String
 ) {
     Text(
         text = text,
-        color = Color(0xFF9EABC1),
+        color = AppColors.Muted,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold
     )

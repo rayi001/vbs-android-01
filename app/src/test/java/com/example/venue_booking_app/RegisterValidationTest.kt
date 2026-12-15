@@ -31,6 +31,15 @@ class RegisterValidationTest {
     }
 
     @Test
+    fun registrationRejectsMalformedEmailAddresses() {
+        listOf("@example.com", "user@", "user@example", "user name@example.com", "user@@example.com").forEach { email ->
+            assertEquals("Please enter a valid email address.",
+                validateRegistrationInput("Test", "User", email, "password1", "password1"))
+        }
+        assertNull(validateRegistrationInput("Test", "User", "  test@example.com  ", "password1", "password1"))
+    }
+
+    @Test
     fun registrationValidationAcceptsValidInput() {
         assertNull(
             validateRegistrationInput(

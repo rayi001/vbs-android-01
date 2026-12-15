@@ -29,7 +29,8 @@ data class AdminUserAccount(
     val name: String,
     val email: String,
     val role: String,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val isEmailVerified: Boolean = false
 )
 
 data class AdminReservation(
@@ -43,7 +44,8 @@ data class AdminReservation(
     val endTime: String,
     val type: String,
     val purpose: String,
-    val status: String
+    val status: String,
+    val venueId: String = ""
 )
 
 @Composable
@@ -55,74 +57,14 @@ fun AdminPortalScreen(
     var selectedTab by remember {
         mutableStateOf(AdminPortalTab.Users)
     }
-    var users by remember {
-        mutableStateOf(sampleAdminUsers())
-    }
-    var usingLiveUsers by remember { mutableStateOf(false) }
-    var reservations by remember {
-        mutableStateOf(emptyList<AdminReservation>())
-    }
-    var isLoading by remember {
-        mutableStateOf(false)
-    }
-    var errorMessage by remember {
-        mutableStateOf<String?>(null)
-    }
-    var errorDialogMessage by remember {
-        mutableStateOf<String?>(null)
-    }
-    var showTimetableImportDialog by remember {
-        mutableStateOf(false)
-    }
+    var users by remember(token) { mutableStateOf(emptyList<AdminUserAccount>()) }
+    var showTimetableImportDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(errorMessage) {
-        if (
-            errorMessage?.contains("sign in", ignoreCase = true) == true ||
-            errorMessage?.let { isFailureStatus(it) } == true
-        ) {
-            errorDialogMessage = errorMessage
-        }
-    }
-
-    LaunchedEffect(token) {
-        if (token.isBlank()) {
-            errorMessage = "Sign in again to load live admin data."
-            return@LaunchedEffect
-        }
-
-        isLoading = true
-        errorMessage = null
-
-        loadAdminPortalData(
-            token = token,
-            onSuccess = { loadedUsers, loadedReservations ->
-                if (loadedUsers.isNotEmpty()) {
-                    users = loadedUsers
-                    usingLiveUsers = true
-                }
-                reservations = loadedReservations
-                errorMessage = when {
-                    loadedUsers.isEmpty() && loadedReservations.isEmpty() ->
-                        "No live admin entries were returned."
-                    loadedUsers.isEmpty() ->
-                        "Live reservations loaded. User accounts are using fallback data."
-                    loadedReservations.isEmpty() ->
-                        "Live users loaded. No reservations were returned by the API."
-                    else -> null
-                }
-                isLoading = false
-            },
-            onError = {
-                errorMessage = it
-                isLoading = false
-            }
-        )
-    }
-
+    AdminPortalTheme {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1729))
+            .background(MaterialTheme.colorScheme.background)
             .padding(16.dp)
     ) {
         ScreenHeader(
@@ -134,8 +76,8 @@ fun AdminPortalScreen(
 
         TabRow(
             selectedTabIndex = selectedTab.ordinal,
-            containerColor = Color(0xFF111A2B),
-            contentColor = Color.White
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = AppColors.Text
         ) {
             AdminPortalTab.entries.forEach { tab ->
                 Tab(
@@ -152,51 +94,15 @@ fun AdminPortalScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (isLoading || errorMessage != null) {
-            AdminStatusBanner(
-                isLoading = isLoading,
-                message = errorMessage
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
         Box(
             modifier = Modifier.weight(1f)
         ) {
             when (selectedTab) {
-                AdminPortalTab.Users -> UserManagementPanel(
-                    users = users,
-                    onRoleChange = { userId, role ->
-                        users = updateUserRole(users, userId, role)
-                    },
-                    onToggleStatus = { userId ->
-                        users = toggleUserStatus(users, userId)
-                    },
-                    onDelete = { userId ->
-                        users = users.filterNot { it.id == userId }
-                    }
-                )
+                AdminPortalTab.Users -> ConnectedUsersPanel(token = token, onUsersLoaded = { users = it })
 
-                AdminPortalTab.Reservations -> ReservationManagementPanel(
-                    reservations = reservations,
-                    onCancel = { reservationId ->
-                        reservations =
-                            updateReservationStatus(
-                                reservations,
-                                reservationId,
-                                "Cancelled"
-                            )
-                    },
-                    onReallocate = { reservationId ->
-                        reservations =
-                            updateReservationStatus(
-                                reservations,
-                                reservationId,
-                                "Reallocation needed"
-                            )
-                    }
-                )
+                AdminPortalTab.Reservations -> ConnectedReservationsPanel(token = token)
+                AdminPortalTab.Reports -> AdminReportsPanel(token)
+                AdminPortalTab.Settings -> AdminSettingsPanel(token)
             }
         }
 
@@ -211,8 +117,8 @@ fun AdminPortalScreen(
                 .height(50.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF66A5FF),
-                contentColor = Color.White
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = AppColors.Text
             )
         ) {
             Text(
@@ -230,7 +136,7 @@ fun AdminPortalScreen(
                 .height(50.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = Color(0xFFFF8A8A)
+                contentColor = AppColors.DangerText
             )
         ) {
             Text(
@@ -242,20 +148,15 @@ fun AdminPortalScreen(
 
     if (showTimetableImportDialog) {
         TimetableImportRoomAllocationDialog(
-            lecturers = if (usingLiveUsers) users.filter { it.role.equals("Lecturer", ignoreCase = true) } else emptyList(),
+            token = token,
+            lecturers = users.filter { it.role.equals("Lecturer", ignoreCase = true) },
             onDismiss = {
                 showTimetableImportDialog = false
             }
         )
     }
 
-    AppErrorDialog(
-        title = "Admin portal error",
-        message = errorDialogMessage,
-        onDismiss = {
-            errorDialogMessage = null
-        }
-    )
+    }
 }
 
 @Composable
@@ -277,7 +178,7 @@ private fun AdminDropdownField(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = Color.White
+                contentColor = AppColors.Text
             )
         ) {
             Column(
@@ -286,12 +187,12 @@ private fun AdminDropdownField(
             ) {
                 Text(
                     text = label,
-                    color = Color(0xFF9EABC1),
+                    color = AppColors.Muted,
                     fontSize = 12.sp
                 )
                 Text(
                     text = value,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -321,13 +222,13 @@ private fun AdminDropdownField(
 @Composable
 private fun adminTextFieldColors() =
     OutlinedTextFieldDefaults.colors(
-        focusedTextColor = Color.White,
-        unfocusedTextColor = Color.White,
-        focusedLabelColor = Color(0xFFAAA8FF),
-        unfocusedLabelColor = Color(0xFF9EABC1),
-        focusedBorderColor = Color(0xFF66A5FF),
-        unfocusedBorderColor = Color(0xFF2C3A55),
-        cursorColor = Color(0xFF66A5FF)
+        focusedTextColor = AppColors.Text,
+        unfocusedTextColor = AppColors.Text,
+        focusedLabelColor = AppColors.PrimaryLight,
+        unfocusedLabelColor = AppColors.Muted,
+        focusedBorderColor = AppColors.PrimaryLight,
+        unfocusedBorderColor = AppColors.Outline,
+        cursorColor = AppColors.PrimaryLight
     )
 
 @Composable
@@ -338,7 +239,7 @@ private fun AdminStatusBanner(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF111A2B)
+        color = AppColors.Input
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -349,7 +250,7 @@ private fun AdminStatusBanner(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFFAAA8FF)
+                    color = AppColors.PrimaryLight
                 )
             }
 
@@ -360,9 +261,9 @@ private fun AdminStatusBanner(
                     message.orEmpty()
                 },
                 color = if (isLoading) {
-                    Color(0xFFADB9CD)
+                    AppColors.Muted
                 } else {
-                    Color(0xFFFFC66D)
+                    AppColors.WarningText
                 },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
@@ -422,7 +323,7 @@ private fun ReservationManagementPanel(
                 item {
                     Text(
                         text = "No reservations found.",
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 14.sp
                     )
                 }
@@ -455,7 +356,7 @@ private fun AdminSectionCard(
             .fillMaxHeight(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1B2940)
+            containerColor = AppColors.Surface
         )
     ) {
         Column(
@@ -469,14 +370,14 @@ private fun AdminSectionCard(
             ) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
 
                 Text(
                     text = subtitle,
-                    color = Color(0xFF9EABC1),
+                    color = AppColors.Muted,
                     fontSize = 13.sp
                 )
             }
@@ -502,7 +403,7 @@ private fun UserAccountRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF202D42)
+        color = AppColors.Surface
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -520,13 +421,13 @@ private fun UserAccountRow(
                 ) {
                     Text(
                         text = user.name,
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = user.email,
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 14.sp
                     )
                 }
@@ -534,9 +435,9 @@ private fun UserAccountRow(
                 StatusPill(
                     text = if (user.isActive) "Active" else "Disabled",
                     color = if (user.isActive) {
-                        Color(0xFF2ED89B)
+                        AppColors.SuccessText
                     } else {
-                        Color(0xFFFF8A8A)
+                        AppColors.DangerText
                     }
                 )
             }
@@ -551,7 +452,7 @@ private fun UserAccountRow(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color.White
+                        contentColor = AppColors.Text
                     )
                 ) {
                     Text(user.role)
@@ -586,7 +487,7 @@ private fun UserAccountRow(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF454E)
+                        containerColor = AppColors.Danger
                     )
                 ) {
                     Text(if (user.isActive) "Disable" else "Enable")
@@ -597,7 +498,7 @@ private fun UserAccountRow(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFE9272F)
+                        containerColor = AppColors.Danger
                     )
                 ) {
                     Icon(
@@ -622,7 +523,7 @@ private fun ReservationRow(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF202D42)
+        color = AppColors.Surface
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -640,13 +541,13 @@ private fun ReservationRow(
                 ) {
                     Text(
                         text = reservation.userName,
-                        color = Color.White,
+                        color = AppColors.Text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = reservation.userEmail,
-                        color = Color(0xFF9EABC1),
+                        color = AppColors.Muted,
                         fontSize = 14.sp
                     )
                 }
@@ -680,11 +581,11 @@ private fun ReservationRow(
             ) {
                 StatusPill(
                     text = reservation.type,
-                    color = Color(0xFF9B5DF5)
+                    color = AppColors.PrimaryLight
                 )
                 Text(
                     text = reservation.purpose,
-                    color = Color.White,
+                    color = AppColors.Text,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -699,7 +600,7 @@ private fun ReservationRow(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF66A5FF)
+                        contentColor = AppColors.PrimaryLight
                     )
                 ) {
                     Icon(
@@ -716,7 +617,7 @@ private fun ReservationRow(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF454E)
+                        containerColor = AppColors.Danger
                     )
                 ) {
                     Icon(
@@ -741,12 +642,12 @@ private fun ReservationDetailBlock(
     Column(
         modifier = modifier
             .background(
-                color = Color(0xFF111A2B),
+                color = AppColors.Input,
                 shape = RoundedCornerShape(10.dp)
             )
             .border(
                 width = 1.dp,
-                color = Color(0xFF2C3A55),
+                color = AppColors.Outline,
                 shape = RoundedCornerShape(10.dp)
             )
             .padding(10.dp),
@@ -754,13 +655,13 @@ private fun ReservationDetailBlock(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = AppColors.Text,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
         Text(
             text = value,
-            color = Color(0xFF9EABC1),
+            color = AppColors.Muted,
             fontSize = 13.sp
         )
     }
@@ -968,7 +869,8 @@ fun parseAdminUsers(
                 name = name,
                 email = email,
                 role = role,
-                isActive = isActive
+                isActive = isActive,
+                isEmailVerified = item.boolean("isEmailVerified", "IsEmailVerified") ?: false
             )
         }
 
@@ -1025,7 +927,8 @@ fun parseAdminReservations(
                 purpose = item.text("purpose", "description")
                     ?: "No purpose provided",
                 status = item.text("status", "Status")
-                    ?: "Unknown"
+                    ?: "Unknown",
+                venueId = roomId.orEmpty()
             )
         }
 
@@ -1175,17 +1078,19 @@ private fun adminReservationPaths(): List<String> =
 
 private fun reservationStatusColor(status: String): Color =
     when (status.lowercase()) {
-        "confirmed" -> Color(0xFF2ED89B)
-        "cancelled", "canceled" -> Color(0xFFFF8A8A)
-        "reallocation needed" -> Color(0xFFFFC66D)
-        else -> Color(0xFFAAA8FF)
+        "confirmed" -> AppColors.SuccessText
+        "cancelled", "canceled" -> AppColors.DangerText
+        "reallocation needed" -> AppColors.WarningText
+        else -> AppColors.PrimaryLight
     }
 
 private enum class AdminPortalTab(
     val title: String
 ) {
     Users("Users"),
-    Reservations("Reservations")
+    Reservations("Reservations"),
+    Reports("Reports"),
+    Settings("Settings")
 }
 
 fun sampleAdminUsers(): List<AdminUserAccount> =

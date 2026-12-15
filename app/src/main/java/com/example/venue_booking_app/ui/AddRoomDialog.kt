@@ -1,6 +1,9 @@
 package com.example.venue_booking_app.ui
 
 import android.content.Context
+import android.content.ClipData
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,21 +45,31 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import retrofit2.Response
 import java.io.File
 
-private val roomMuted = Color(0xFF9EABC1)
-private val roomPurple = Color(0xFF625DF5)
+private val roomMuted = AppColors.Muted
+private val roomPurple = AppColors.Primary
+
+// Give the installed camera temporary access to the full-resolution output file.
+private class RoomCameraCapture : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            clipData = ClipData.newRawUri("Room photo", input)
+        }
+}
 
 @Composable
-internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -> Unit) {
+internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -> Unit,
+    existingRoom: com.example.venue_booking_app.RoomResponse? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
-    var capacity by rememberSaveable { mutableStateOf("40") }
-    var type by rememberSaveable { mutableStateOf("Lecture Room") }
-    var maintenance by rememberSaveable { mutableStateOf(false) }
-    var photos by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var featureIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var name by rememberSaveable { mutableStateOf(existingRoom?.roomName.orEmpty()) }
+    var code by rememberSaveable { mutableStateOf(existingRoom?.roomCode.orEmpty()) }
+    var location by rememberSaveable { mutableStateOf(existingRoom?.location.orEmpty()) }
+    var capacity by rememberSaveable { mutableStateOf(existingRoom?.capacity?.toString() ?: "40") }
+    var type by rememberSaveable { mutableStateOf(existingRoom?.roomType ?: "Lecture Room") }
+    var maintenance by rememberSaveable { mutableStateOf(existingRoom?.isUnderMaintenance ?: false) }
+    var photos by rememberSaveable { mutableStateOf(ArrayList(existingRoom?.imageUrls.orEmpty())) }
+    var featureIds by rememberSaveable { mutableStateOf(ArrayList(existingRoom?.features.orEmpty().mapNotNull { it.id })) }
     var pendingCamera by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFile by rememberSaveable { mutableStateOf<String?>(null) }
     var imageUrl by rememberSaveable { mutableStateOf("") }
@@ -88,10 +101,15 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
         photos = ArrayList(combined.take(6))
         if (combined.size > 6) message = "A room can have up to 6 photos. Only the first 6 were selected."
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        if (success && pendingCamera != null && photos.size < 6) {
+    val camera = rememberLauncherForActivityResult(RoomCameraCapture()) { success ->
+        val capturedFile = pendingFile?.let { File(it) }
+        if (success && pendingCamera != null && capturedFile?.length()?.let { it > 0L } == true && photos.size < 6) {
             photos = ArrayList(photos + pendingCamera!!)
-        } else pendingFile?.let { File(it).delete() }
+            message = null
+        } else {
+            capturedFile?.delete()
+            if (success) message = "The camera did not return a usable photo. Please take the photo again."
+        }
         pendingCamera = null
         pendingFile = null
     }
@@ -100,11 +118,11 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
     Dialog(onDismissRequest = { if (!saving) closeDialog() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = !saving, dismissOnClickOutside = !saving)) {
         Surface(modifier = Modifier.fillMaxWidth().padding(16.dp).imePadding(),
-            shape = RoundedCornerShape(24.dp), color = Color(0xFF1B2940), border = BorderStroke(1.dp, Color(0xFF2C3A55))) {
+            shape = RoundedCornerShape(24.dp), color = AppColors.Surface, border = BorderStroke(1.dp, AppColors.Outline)) {
             Column(Modifier.heightIn(max = 760.dp).verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Add New Venue / Room", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(if (existingRoom == null) "Add New Venue / Room" else "Edit Venue / Room", color = AppColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(onClick = closeDialog, enabled = !saving) { Icon(Icons.Default.Close, "Close add room", tint = roomMuted) }
                 }
                 RoomInput("Room Name", name, { name = it }, "Lecture Room A101", !locked)
@@ -115,57 +133,54 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
                     Text("Room Type", color = roomMuted, fontWeight = FontWeight.SemiBold)
                     Box {
                         OutlinedButton(onClick = { typeExpanded = true }, enabled = !locked, modifier = Modifier.fillMaxWidth()) {
-                            Text(type, color = Color.White, modifier = Modifier.weight(1f))
+                            Text(type, color = AppColors.Text, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ExpandMore, null, tint = roomMuted)
                         }
-                        DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }, containerColor = Color(0xFF111A2B)) {
+                        DropdownMenu(expanded = typeExpanded, onDismissRequest = { typeExpanded = false }, containerColor = AppColors.Input) {
                             listOf("Lecture Room", "Computer Lab", "Meeting Room", "Auditorium").forEach { option ->
-                                DropdownMenuItem(text = { Text(option, color = Color.White) }, onClick = { type = option; typeExpanded = false })
+                                DropdownMenuItem(text = { Text(option, color = AppColors.Text) }, onClick = { type = option; typeExpanded = false })
                             }
                         }
                     }
                 }
                 Text("Assigned Equipment & Features", color = roomMuted, fontWeight = FontWeight.SemiBold)
-                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF111A2B)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = AppColors.Input) {
                     Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
                         if (featuresLoading) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), color = roomPurple)
-                        featuresError?.let { Text(it, color = Color(0xFFFF8A8A), modifier = Modifier.padding(8.dp)); TextButton(onClick = { retryFeatures++ }) { Text("Retry equipment") } }
+                        featuresError?.let { Text(it, color = AppColors.DangerText, modifier = Modifier.padding(8.dp)); TextButton(onClick = { retryFeatures++ }) { Text("Retry equipment") } }
                         if (!featuresLoading && featuresError == null && features.isEmpty()) Text("No equipment features configured.", color = roomMuted, modifier = Modifier.padding(8.dp))
                         features.filter { !it.id.isNullOrBlank() }.forEach { feature ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = feature.id in featureIds, enabled = !locked,
                                     onCheckedChange = { checked -> featureIds = ArrayList(if (checked) featureIds + feature.id!! else featureIds - feature.id!!) },
                                     colors = CheckboxDefaults.colors(checkedColor = roomPurple, uncheckedColor = roomMuted))
-                                Text(feature.name ?: "Equipment", color = Color.White)
+                                Text(feature.name ?: "Equipment", color = AppColors.Text)
                             }
                         }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Room Images / Photos", color = roomMuted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Surface(color = roomPurple, shape = RoundedCornerShape(8.dp)) { Text("${photos.size} / 6", color = Color.White, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.Bold) }
+                    Surface(color = roomPurple, shape = RoundedCornerShape(8.dp)) { Text("${photos.size} / 6", color = AppColors.Text, modifier = Modifier.padding(8.dp), fontWeight = FontWeight.Bold) }
                 }
-                if (photos.isEmpty()) Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF111A2B)) {
+                if (photos.isEmpty()) Surface(shape = RoundedCornerShape(12.dp), color = AppColors.Input) {
                     Text("No images added yet. Add up to 6 photos per room.", color = roomMuted, modifier = Modifier.fillMaxWidth().padding(18.dp))
                 }
                 photos.forEachIndexed { index, photo ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF111A2B)) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = AppColors.Input) {
                         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoomPhotoPreview(photo)
                             Text(if (photo.startsWith("http")) photo else "Room photo ${index + 1}", color = roomMuted, fontSize = 12.sp,
                                 maxLines = 2, modifier = Modifier.weight(1f).padding(10.dp))
                             IconButton(enabled = !locked, onClick = { photos = ArrayList(photos.filterIndexed { i, _ -> i != index }) }) {
-                                Icon(Icons.Default.Delete, "Remove photo ${index + 1}", tint = Color(0xFFFF8A8A))
+                                Icon(Icons.Default.Delete, "Remove photo ${index + 1}", tint = AppColors.DangerText)
                             }
                         }
                     }
                 }
-                OutlinedButton(onClick = { runCatching { gallery.launch(arrayOf("image/*")) }.onFailure { message = "Unable to open the image picker." } },
-                    enabled = !locked && photos.size < 6, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text("Upload Image File")
-                }
-                OutlinedButton(onClick = {
+                Button(onClick = {
                     try {
+                        message = null
                         val directory = File(context.cacheDir, "room_photos").apply { mkdirs() }
                         val file = File.createTempFile("room_", ".jpg", directory)
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.roomphotos", file)
@@ -173,11 +188,18 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
                         camera.launch(uri)
                     } catch (e: Exception) {
                         pendingFile?.let { File(it).delete() }; pendingCamera = null; pendingFile = null
-                        message = "Unable to open the camera. Check that a camera app is available on this device."
+                        message = if (e is ActivityNotFoundException)
+                            "No camera app is available. Enable a camera app on your device or upload an image file."
+                        else "Unable to open the camera. Please try again or upload an image file."
                     }
-                }, enabled = !locked && photos.size < 6, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFAAA8FF))) {
-                    Icon(Icons.Default.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Take Photo")
+                }, enabled = !locked && photos.size < 6 && pendingCamera == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = roomPurple)) {
+                    Icon(Icons.Default.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text("Open Camera")
+                }
+                OutlinedButton(onClick = { runCatching { gallery.launch(arrayOf("image/*")) }.onFailure { message = "Unable to open the image picker." } },
+                    enabled = !locked && photos.size < 6, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PhotoLibrary, null); Spacer(Modifier.width(8.dp)); Text("Upload Image File")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = imageUrl, onValueChange = { imageUrl = it }, placeholder = { Text("https://example.com/room.jpg") },
@@ -190,9 +212,9 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(maintenance, { maintenance = it }, enabled = !locked, colors = CheckboxDefaults.colors(checkedColor = roomPurple, uncheckedColor = roomMuted))
-                    Text("Under Maintenance / Deactivated", color = Color.White, modifier = Modifier.weight(1f))
+                    Text("Under Maintenance / Deactivated", color = AppColors.Text, modifier = Modifier.weight(1f))
                 }
-                message?.let { Text(it, color = Color(0xFFFFC66D), fontSize = 13.sp) }
+                message?.let { Text(it, color = AppColors.WarningText, fontSize = 13.sp) }
                 Button(onClick = {
                     val validation = validateNewRoom(name, code, location, capacity)
                     if (validation != null) { message = validation; return@Button }
@@ -202,6 +224,15 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
                     scope.launch {
                         try {
                             val authorization = "Bearer ${token.trim()}"
+                            if (existingRoom != null) {
+                                val urls = photos.map { photo ->
+                                    if (isRoomImageUrl(photo) || photo.startsWith("/uploads/")) photo else uploaded[photo] ?: uploadLocalRoomPhoto(context, photo, authorization).also { uploaded[photo] = it }
+                                }
+                                requireRoomResponse(RetrofitClient.api.updateRoom(requireNotNull(existingRoom.id), authorization,
+                                    UpdateRoomRequest(name.trim(), code.trim(), location.trim(), capacity.toInt(), type, urls, featureIds, maintenance)))
+                                onCreated()
+                                return@launch
+                            }
                             if (createdId == null) {
                                 val urls = photos.map { photo ->
                                     if (isRoomImageUrl(photo)) photo else uploaded[photo] ?: uploadLocalRoomPhoto(context, photo, authorization).also { uploaded[photo] = it }
@@ -224,7 +255,7 @@ internal fun AddRoomDialog(token: String, onDismiss: () -> Unit, onCreated: () -
                     }
                 }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = roomPurple)) {
-                    if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    if (saving) CircularProgressIndicator(Modifier.size(20.dp), color = AppColors.Text, strokeWidth = 2.dp)
                     else Text(if (createdId != null) "Retry Maintenance" else "Save Room", fontWeight = FontWeight.Bold)
                 }
             }
@@ -304,7 +335,7 @@ private fun RoomInput(label: String, value: String, change: (String) -> Unit, pl
 
 @Composable
 private fun roomFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color(0xFF111A2B), unfocusedContainerColor = Color(0xFF111A2B),
-    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-    focusedBorderColor = roomPurple, unfocusedBorderColor = Color(0xFF2C3A55),
+    focusedContainerColor = AppColors.Input, unfocusedContainerColor = AppColors.Input,
+    focusedTextColor = AppColors.Text, unfocusedTextColor = AppColors.Text,
+    focusedBorderColor = roomPurple, unfocusedBorderColor = AppColors.Outline,
     focusedPlaceholderColor = roomMuted, unfocusedPlaceholderColor = roomMuted, cursorColor = roomPurple)
